@@ -1,4 +1,5 @@
 const jwt = require('jsonwebtoken');
+const { v4: uuidv4 } = require('uuid');
 
 const generateAccessToken = (userId, email, role) => {
   return jwt.sign(
@@ -8,9 +9,11 @@ const generateAccessToken = (userId, email, role) => {
   );
 };
 
+const { v4: uuidv4 } = require('uuid');
+
 const generateRefreshToken = (userId) => {
   return jwt.sign(
-    { userId },
+    { userId, jti: uuidv4() },
     process.env.JWT_REFRESH_SECRET,
     { expiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '30d' }
   );
