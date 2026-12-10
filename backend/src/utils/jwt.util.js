@@ -9,8 +9,6 @@ const generateAccessToken = (userId, email, role) => {
   );
 };
 
-const { v4: uuidv4 } = require('uuid');
-
 const generateRefreshToken = (userId) => {
   return jwt.sign(
     { userId, jti: uuidv4() },
