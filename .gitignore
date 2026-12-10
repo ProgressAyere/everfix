@@ -39,3 +39,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# PAGES
+.supabase_profile_setup_fixed.js
+.generate-icons.js

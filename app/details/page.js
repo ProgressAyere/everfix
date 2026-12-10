@@ -71,7 +71,7 @@ export default function JobDetailsPage() {
     // Simulate API call
     setTimeout(() => {
       setIsSaving(false);
-      router.push('/dashboardE');
+      router.push('/engineer/dashboard');
     }, 1500);
   };
 

@@ -49,7 +49,7 @@ export default function ConfirmationPage() {
     // Simulate API call
     setTimeout(() => {
       setIsConfirming(false);
-      router.push('/dashboardC');
+      router.push('/customer/dashboard');
     }, 2000);
   };
 

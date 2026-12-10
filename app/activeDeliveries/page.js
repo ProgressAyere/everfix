@@ -272,7 +272,7 @@ export default function ActiveDeliveries() {
       <div className="bg-white shadow-sm fixed top-0 left-0 right-0 z-50 h-14">
         <div className="flex items-center justify-between px-4 h-full">
           <div className="flex items-center gap-3">
-            <Link href="/dashboardR" className="w-10 h-10 flex items-center justify-center -ml-2">
+            <Link href="/rider/dashboard" className="w-10 h-10 flex items-center justify-center -ml-2">
               <ArrowLeft className="w-6 h-6 text-gray-700" />
             </Link>
             <h1 className="text-lg font-bold text-gray-900">Active Deliveries</h1>

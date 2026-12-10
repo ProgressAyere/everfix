@@ -137,33 +137,33 @@ export default function Header() {
   };
 
   const customerMenuItems = [
-    { label: 'Dashboard', href: '/dashboardC' },
-    { label: 'Profile', href: '/profileC' },
-    { label: 'Verification', href: '/verificationC' },
-    { label: 'Tracking', href: '/trackingC' },
-    { label: 'Support', href: '/supportC' },
-    { label: 'Rate an Engineer', href: '/rateC' }
+    { label: 'Dashboard', href: '/customer/dashboard' },
+    { label: 'Profile', href: '/customer/profile' },
+    { label: 'Verification', href: '/customer/verification' },
+    { label: 'Tracking', href: '/customer/tracking' },
+    { label: 'Support', href: '/customer/support' },
+    { label: 'Rate an Engineer', href: '/customer/ratings' }
   ];
 
   const engineerMenuItems = [
-    { label: 'Dashboard', href: '/dashboardE' },
-    { label: 'Profile', href: '/profileE' },
+    { label: 'Dashboard', href: '/engineer/dashboard' },
+    { label: 'Profile', href: '/engineer/profile' },
     { label: 'Account Settings', href: '/settingsPage' },
-    { label: 'Verification', href: '/verificationE' },
-    { label: 'Tracking', href: '/trackingE' },
+    { label: 'Verification', href: '/engineer/verification' },
+    { label: 'Tracking', href: '/engineer/tracking' },
     { label: 'Support', href: '/support' },
-    { label: 'Your Ratings', href: '/rateE' }
+    { label: 'Your Ratings', href: '/engineer/ratings' }
   ];
 
   const riderMenuItems = [
-    { label: 'Dashboard', href: '/dashboardR' },
-    { label: 'Profile', href: '/profileR' },
+    { label: 'Dashboard', href: '/rider/dashboard' },
+    { label: 'Profile', href: '/rider/profile' },
     { label: 'Active Deliveries', href: '/activeDeliveries' },
     { label: 'Delivery History', href: '/deliveryHistory' },
-    { label: 'Verification', href: '/verificationR' },
-    { label: 'Ratings & Feedback', href: '/rateR' },
+    { label: 'Verification', href: '/rider/verification' },
+    { label: 'Ratings & Feedback', href: '/rider/ratings' },
     { label: 'Navigation / Maps', href: '/navigation' },
-    { label: 'Account Settings', href: '/settingsR' }
+    { label: 'Account Settings', href: '/rider/settings' }
   ];
 
   const menuItems = userRole === 'engineer' ? engineerMenuItems : userRole === 'rider' ? riderMenuItems : customerMenuItems;
@@ -206,7 +206,7 @@ export default function Header() {
                           <p className="text-sm font-semibold text-gray-900">{userName}</p>
                           {isVerified && <CheckCircle size={16} className="text-green-500" />}
                         </div>
-                        <p className="text-xs text-gray-500 capitalize">{userRole}</p>
+                        <p className="text-xs text-gray-500 uppercase">{userRole}</p>
                       </div>
                       {userRole === 'rider' && (
                         <div className="px-4 py-3 border-b border-gray-200">
@@ -298,7 +298,7 @@ export default function Header() {
                           <p className="text-sm font-semibold text-gray-900">{userName}</p>
                           {isVerified && <CheckCircle size={16} className="text-green-500" />}
                         </div>
-                        <p className="text-xs text-gray-500 capitalize">{userRole}</p>
+                        <p className="text-xs text-gray-500 uppercase">{userRole}</p>
                       </div>
                       {userRole === 'rider' && (
                         <div className="px-4 py-3 border-b border-gray-200">

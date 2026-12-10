@@ -30,7 +30,16 @@ export default function AuthPage() {
   };
 
   const handleGoToDashboard = () => {
-    router.push('/dashboardC');
+    const role = localStorage.getItem('userRole') || 'customer';
+    if (role === 'customer') {
+      router.push('/customer/dashboard');
+    } else if (role === 'engineer') {
+      router.push('/engineer/dashboard');
+    } else if (role === 'rider') {
+      router.push('/rider/dashboard');
+    } else {
+      router.push('/customer/dashboard');
+    }
   };
 
   const validateEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -129,13 +138,13 @@ export default function AuthPage() {
       } else {
         const role = data.data.user.role;
         if (role === 'customer') {
-          router.push('/dashboardC');
+          router.push('/customer/dashboard');
         } else if (role === 'engineer') {
-          router.push('/dashboardE');
+          router.push('/engineer/dashboard');
         } else if (role === 'rider') {
-          router.push('/dashboardR');
+          router.push('/rider/dashboard');
         } else {
-          router.push('/dashboardC');
+          router.push('/customer/dashboard');
         }
       }
     } catch (error) {
@@ -280,7 +289,7 @@ export default function AuthPage() {
                         : 'border-gray-300 hover:border-gray-400'
                     }`}
                   >
-                    <div className="font-semibold text-sm sm:text-base">Customer</div>
+                    <div className="font-semibold text-sm sm:text-base">CUSTOMER</div>
                     <div className="text-xs text-gray-500">Need repair</div>
                   </button>
                   <button
@@ -292,7 +301,7 @@ export default function AuthPage() {
                         : 'border-gray-300 hover:border-gray-400'
                     }`}
                   >
-                    <div className="font-semibold text-sm sm:text-base">Engineer</div>
+                    <div className="font-semibold text-sm sm:text-base">ENGINEER</div>
                     <div className="text-xs text-gray-500">Provide service</div>
                   </button>
                   <button
@@ -304,7 +313,7 @@ export default function AuthPage() {
                         : 'border-gray-300 hover:border-gray-400'
                     }`}
                   >
-                    <div className="font-semibold text-sm sm:text-base">Rider</div>
+                    <div className="font-semibold text-sm sm:text-base">RIDER</div>
                     <div className="text-xs text-gray-500">Deliver devices</div>
                   </button>
                 </div>
