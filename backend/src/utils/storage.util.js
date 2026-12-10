@@ -1,42 +1,49 @@
+const crypto = require('crypto');
 const supabase = require('../config/supabase');
 
-const getNextUserNumber = async (role) => {
-  const prefix = role === 'customer' ? 'CUST' : role === 'engineer' ? 'ENG' : 'RDR';
-  const year = new Date().getFullYear();
-  const pattern = `${prefix}-${year}-%`;
-  
-  const { data, error } = await supabase
-    .from('users')
-    .select('id')
-    .ilike('id', pattern)
-    .order('id', { ascending: false })
-    .limit(1);
-  
-  if (error) throw error;
-  
-  if (!data || data.length === 0) return 1;
-  
-  const lastId = data[0].id;
-  const lastNumber = parseInt(lastId.split('-')[2]);
-  return lastNumber + 1;
+const REFRESH_DAYS = 30;
+const MAX_ATTEMPTS = parseInt(process.env.MAX_LOGIN_ATTEMPTS) || 5;
+const LOCK_MINUTES = 15;
+
+const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
+
+// ---------- User codes ----------
+const ROLE_SEQUENCES = {
+  customer: 'customer_code_seq',
+  engineer: 'engineer_code_seq',
+  rider: 'rider_code_seq'
 };
 
-// User operations
+const getNextUserNumber = async (role) => {
+  const sequence = ROLE_SEQUENCES[role];
+  if (!sequence) throw new Error(`No code sequence for role: ${role}`);
+
+  const { data, error } = await supabase.rpc('next_code_number', { seq_name: sequence });
+  if (error) throw error;
+  return Number(data);
+};
+
+const buildUserCode = (role, number) => {
+  const prefix = role === 'customer' ? 'CUST' : role === 'engineer' ? 'ENG' : 'RDR';
+  return `${prefix}-${new Date().getFullYear()}-${String(number).padStart(4, '0')}`;
+};
+
+// ---------- Users ----------
 const createUser = async (user) => {
   const { data, error } = await supabase
     .from('users')
     .insert([{
-      id: user.id,
+      user_code: user.userCode,
       email: user.email.toLowerCase(),
       password: user.password,
       full_name: user.fullName,
       role: user.role,
-      is_verified: user.isVerified,
-      verification_status: user.verificationStatus
+      is_verified: user.isVerified ?? false,
+      verification_status: user.verificationStatus ?? 'unverified'
     }])
     .select()
     .single();
-  
+
   if (error) throw error;
   return data;
 };
@@ -47,7 +54,7 @@ const findUserByEmail = async (email) => {
     .select('*')
     .eq('email', email.toLowerCase())
     .single();
-  
+
   if (error && error.code !== 'PGRST116') throw error;
   return data;
 };
@@ -58,18 +65,25 @@ const findUserById = async (id) => {
     .select('*')
     .eq('id', id)
     .single();
-  
+
   if (error && error.code !== 'PGRST116') throw error;
   return data;
 };
 
-// Refresh token operations
-const saveRefreshToken = async (userId, token) => {
-  const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
+// ---------- Refresh tokens ----------
+const saveRefreshToken = async (userId, token, meta = {}) => {
+  const expiresAt = new Date(Date.now() + REFRESH_DAYS * 24 * 60 * 60 * 1000);
+
   const { error } = await supabase
     .from('refresh_tokens')
-    .insert([{ user_id: userId, token, expires_at: expiresAt.toISOString() }]);
-  
+    .insert([{
+      user_id: userId,
+      token: sha256(token),
+      expires_at: expiresAt.toISOString(),
+      ip_address: meta.ip || null,
+      user_agent: meta.userAgent || null
+    }]);
+
   if (error) throw error;
 };
 
@@ -78,20 +92,22 @@ const findRefreshToken = async (userId, token) => {
     .from('refresh_tokens')
     .select('*')
     .eq('user_id', userId)
-    .eq('token', token)
+    .eq('token', sha256(token))
+    .is('revoked_at', null)
+    .gt('expires_at', new Date().toISOString())
     .single();
-  
+
   if (error && error.code !== 'PGRST116') throw error;
   return data;
 };
 
-const deleteRefreshToken = async (userId, token) => {
+const revokeRefreshToken = async (userId, token) => {
   const { error } = await supabase
     .from('refresh_tokens')
-    .delete()
+    .update({ revoked_at: new Date().toISOString() })
     .eq('user_id', userId)
-    .eq('token', token);
-  
+    .eq('token', sha256(token));
+
   if (error) throw error;
 };
 
@@ -100,76 +116,74 @@ const deleteAllRefreshTokens = async (userId) => {
     .from('refresh_tokens')
     .delete()
     .eq('user_id', userId);
-  
+
   if (error) throw error;
 };
 
-// Login attempt tracking
+// ---------- Login attempts ----------
 const getLoginAttempts = async (email) => {
   const { data, error } = await supabase
     .from('login_attempts')
     .select('*')
     .eq('email', email.toLowerCase())
     .single();
-  
-  if (error && error.code !== 'PGRST116') return null;
+
+  if (error && error.code !== 'PGRST116') throw error;
   return data;
 };
 
 const incrementLoginAttempts = async (email, userId = null, ipAddress = null) => {
+  const key = email.toLowerCase();
+  const current = await getLoginAttempts(key);
+  const attempts = (current?.attempts || 0) + 1;
+  const lockedUntil = attempts >= MAX_ATTEMPTS
+    ? new Date(Date.now() + LOCK_MINUTES * 60 * 1000).toISOString()
+    : null;
+
   const { error } = await supabase
     .from('login_attempts')
-    .insert([{ email: email.toLowerCase(), user_id: userId, ip_address: ipAddress, successful: false }]);
-  
+    .upsert([{
+      email: key,
+      attempts,
+      locked_until: lockedUntil,
+      last_ip: ipAddress,
+      updated_at: new Date().toISOString()
+    }], { onConflict: 'email' });
+
   if (error) throw error;
 };
 
-const resetLoginAttempts = async (email, userId = null, ipAddress = null) => {
-  // Delete failed attempts
-  await supabase
-    .from('login_attempts')
-    .delete()
-    .eq('email', email.toLowerCase())
-    .eq('successful', false);
-  
-  // Insert successful login record
+const resetLoginAttempts = async (email) => {
   const { error } = await supabase
     .from('login_attempts')
-    .insert([{ email: email.toLowerCase(), user_id: userId, ip_address: ipAddress, successful: true }]);
-  
+    .upsert([{
+      email: email.toLowerCase(),
+      attempts: 0,
+      locked_until: null,
+      updated_at: new Date().toISOString()
+    }], { onConflict: 'email' });
+
   if (error) throw error;
 };
 
 const isAccountLocked = async (email) => {
-  const { data: attempts, error } = await supabase
-    .from('login_attempts')
-    .select('*')
-    .eq('email', email.toLowerCase())
-    .eq('successful', false)
-    .order('attempted_at', { ascending: false })
-    .limit(5);
-  
-  if (error) throw error;
-  
-  const recentFailedAttempts = attempts?.filter(a => 
-    new Date(a.attempted_at) > new Date(Date.now() - 900000)
-  ).length || 0;
-  
-  const maxAttempts = parseInt(process.env.MAX_LOGIN_ATTEMPTS) || 5;
-  return recentFailedAttempts >= maxAttempts;
+  const record = await getLoginAttempts(email);
+  if (!record?.locked_until) return false;
+  return new Date(record.locked_until) > new Date();
 };
 
 module.exports = {
+  getNextUserNumber,
+  buildUserCode,
   createUser,
   findUserByEmail,
   findUserById,
   saveRefreshToken,
   findRefreshToken,
-  deleteRefreshToken,
+  revokeRefreshToken,
   deleteAllRefreshTokens,
   getLoginAttempts,
   incrementLoginAttempts,
   resetLoginAttempts,
-  isAccountLocked,
-  getNextUserNumber
+  isAccountLocked
 };
