@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useState } from 'react';
+import { Star } from 'lucide-react';
 
 const testimonials = [
   {
@@ -114,7 +115,10 @@ export default function Home() {
               <p className="text-gray-600">Verified Engineers</p>
             </div>
             <div>
-              <div className="text-4xl font-bold text-blue-600 mb-2">4.8★</div>
+              <div className="flex items-center gap-1">
+                <span className="text-4xl font-bold text-blue-600">4.8</span>
+                <Star size={28} className="text-yellow-400 fill-yellow-400" />
+              </div>
               <p className="text-gray-600">Average Rating</p>
             </div>
             <div>

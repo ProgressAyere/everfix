@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { UserCircle, CreditCard, Smartphone, MapPin, Users, Wrench, Camera } from 'lucide-react';
+import { UserCircle, CreditCard, Smartphone, MapPin, Users, Wrench, Camera, CheckCircle, Lock, Lightbulb, Info } from 'lucide-react';
 
 export default function VerificationPage() {
   const router = useRouter();
@@ -48,12 +48,12 @@ export default function VerificationPage() {
   const videoRef = useRef(null);
 
   const steps = [
-    { id: 1, title: 'Face Verification', icon: '👤' },
-    { id: 2, title: 'NIN Verification', icon: '🆔' },
-    { id: 3, title: 'Phone Verification', icon: '📱' },
-    { id: 4, title: 'Address Verification', icon: '📍' },
-    { id: 5, title: 'Next of Kin', icon: '👥' },
-    { id: 6, title: 'Professional Details', icon: '🔧' }
+    { id: 1, title: 'Face Verification' },
+    { id: 2, title: 'NIN Verification' },
+    { id: 3, title: 'Phone Verification' },
+    { id: 4, title: 'Address Verification' },
+    { id: 5, title: 'Next of Kin' },
+    { id: 6, title: 'Professional Details' }
   ];
 
   const statesAndLGAs = {
@@ -235,7 +235,7 @@ export default function VerificationPage() {
                     currentStep === step.id ? 'bg-blue-600 text-white' :
                     'bg-gray-300 text-gray-600'
                   }`}>
-                    {currentStep > step.id ? '✓' : step.id}
+                    {currentStep > step.id ? <CheckCircle size={18} /> : step.id}
                   </div>
                   <span className="text-xs text-center hidden md:block">{step.title}</span>
                 </div>
@@ -257,8 +257,9 @@ export default function VerificationPage() {
                 <UserCircle className="w-16 h-16 mx-auto mb-3 text-blue-600" />
                 <h2 className="text-2xl font-bold text-gray-900 mb-2">Face Verification</h2>
                 <p className="text-gray-600">Take a live photo for identity verification</p>
-                <div className="mt-4 bg-blue-50 border border-blue-200 rounded-lg p-4">
-                  <p className="text-sm text-blue-800">🔒 Your photo is encrypted and used only for verification purposes</p>
+                <div className="mt-4 bg-blue-50 border border-blue-200 rounded-lg p-4 flex items-center gap-2">
+                  <Lock size={16} className="text-blue-600 flex-shrink-0" />
+                  <p className="text-sm text-blue-800">Your photo is encrypted and used only for verification purposes</p>
                 </div>
               </div>
 
@@ -309,8 +310,9 @@ export default function VerificationPage() {
               )}
               {errors.facePhoto && <p className="text-red-500 text-sm text-center">{errors.facePhoto}</p>}
 
-              <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
-                <p className="text-sm text-yellow-800">💡 Tips: Use good lighting, face the camera directly, remove sunglasses</p>
+              <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 flex items-center gap-2">
+                <Lightbulb size={16} className="text-yellow-600 flex-shrink-0" />
+                <p className="text-sm text-yellow-800">Tips: Use good lighting, face the camera directly, remove sunglasses</p>
               </div>
             </div>
           )}
@@ -322,8 +324,9 @@ export default function VerificationPage() {
                 <CreditCard className="w-16 h-16 mx-auto mb-3 text-blue-600" />
                 <h2 className="text-2xl font-bold text-gray-900 mb-2">Identity Verification</h2>
                 <p className="text-gray-600">Choose your preferred Identity type</p>
-                <div className="mt-4 bg-blue-50 border border-blue-200 rounded-lg p-4">
-                  <p className="text-sm text-blue-800">🔒 Your Identity will be verified securely and never shared publicly</p>
+                <div className="mt-4 bg-blue-50 border border-blue-200 rounded-lg p-4 flex items-center gap-2">
+                  <Lock size={16} className="text-blue-600 flex-shrink-0" />
+                  <p className="text-sm text-blue-800">Your Identity will be verified securely and never shared publicly</p>
                 </div>
               </div>
 
@@ -460,8 +463,9 @@ export default function VerificationPage() {
                 )}
               </div>
 
-              <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
-                <p className="text-sm text-gray-700">ℹ️ Don't have your NIN? Visit <a href="https://nimc.gov.ng" target="_blank" className="text-blue-600 hover:underline">nimc.gov.ng</a> to retrieve it</p>
+              <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 flex items-center gap-2">
+                <Info size={16} className="text-gray-600 flex-shrink-0" />
+                <p className="text-sm text-gray-700">Don't have your NIN? Visit <a href="https://nimc.gov.ng" target="_blank" className="text-blue-600 hover:underline">nimc.gov.ng</a> to retrieve it</p>
               </div>
             </div>
           )}
@@ -563,8 +567,9 @@ export default function VerificationPage() {
                 <Users className="w-16 h-16 mx-auto mb-3 text-blue-600" />
                 <h2 className="text-2xl font-bold text-gray-900 mb-2">Next of Kin</h2>
                 <p className="text-gray-600">Emergency contact for accountability and safety</p>
-                <div className="mt-4 bg-blue-50 border border-blue-200 rounded-lg p-4">
-                  <p className="text-sm text-blue-800">🔒 This information is kept confidential and used only in emergencies</p>
+                <div className="mt-4 bg-blue-50 border border-blue-200 rounded-lg p-4 flex items-center gap-2">
+                  <Lock size={16} className="text-blue-600 flex-shrink-0" />
+                  <p className="text-sm text-blue-800">This information is kept confidential and used only in emergencies</p>
                 </div>
               </div>
 
@@ -670,8 +675,9 @@ export default function VerificationPage() {
                 <p className="text-sm text-gray-500 mt-1">Upload certificates, training documents (PDF, JPG, PNG - Max 2MB each)</p>
               </div>
 
-              <div className="bg-green-50 border border-green-200 rounded-lg p-4">
-                <p className="text-sm text-green-800">🎉 Almost done! Review and submit your verification</p>
+              <div className="bg-green-50 border border-green-200 rounded-lg p-4 flex items-center gap-2">
+                <CheckCircle size={16} className="text-green-600 flex-shrink-0" />
+                <p className="text-sm text-green-800">Almost done! Review and submit your verification</p>
               </div>
             </div>
           )}

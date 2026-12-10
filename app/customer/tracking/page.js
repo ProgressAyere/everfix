@@ -352,7 +352,9 @@ function TrackingPageContent() {
               <h3 className="text-lg font-bold mb-4">Rate Service</h3>
               <div className="flex gap-2 justify-center mb-4">
                 {[1,2,3,4,5].map(star => (
-                  <button key={star} onClick={() => setRating(star)} className={`text-3xl ${rating >= star ? 'text-yellow-500' : 'text-gray-300'}`}>★</button>
+                  <button key={star} onClick={() => setRating(star)} className="text-gray-300 hover:text-yellow-500 transition">
+                    <Star size={32} fill={rating >= star ? 'currentColor' : 'none'} className={rating >= star ? 'text-yellow-500' : 'text-gray-300'} />
+                  </button>
                 ))}
               </div>
               <textarea value={review} onChange={(e) => setReview(e.target.value)} placeholder="Write your review..." className="w-full px-3 py-2 border rounded-lg" rows="4" />

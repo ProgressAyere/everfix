@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { UserCircle, Smartphone, MapPin, Users, Lock, Camera, Shield, PartyPopper, Clock, CheckCircle } from 'lucide-react';
+import { UserCircle, Smartphone, MapPin, Users, Lock, Camera, Shield, PartyPopper, Clock, CheckCircle, Lightbulb, Info } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
 export default function CustomerVerificationPage() {
@@ -559,7 +559,7 @@ export default function CustomerVerificationPage() {
                     currentStep === step.id ? 'bg-blue-600 text-white' :
                     'bg-gray-300 text-gray-600'
                   }`}>
-                    {currentStep > step.id ? '✓' : step.id}
+                    {currentStep > step.id ? <CheckCircle size={20} /> : step.id}
                   </div>
                   <span className="text-xs text-center">{step.title}</span>
                   {step.required && <span className="text-xs text-red-500">*Required</span>}
@@ -1045,8 +1045,9 @@ export default function CustomerVerificationPage() {
                 />
               </div>
 
-              <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-                <p className="text-sm text-blue-800">💡 This is optional but helps us match you with the right specialist</p>
+              <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 flex items-start gap-3">
+                <Lightbulb size={20} className="text-blue-600 mt-0.5 flex-shrink-0" />
+                <p className="text-sm text-blue-800">This is optional but helps us match you with the right specialist</p>
               </div>
             </div>
           )}
@@ -1099,8 +1100,9 @@ export default function CustomerVerificationPage() {
               </div>
               {errors.emergency && <p className="text-red-500 text-sm">{errors.emergency}</p>}
 
-              <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
-                <p className="text-sm text-gray-700">ℹ️ This contact is only used if we can't reach you</p>
+              <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 flex items-start gap-3">
+                <Info size={20} className="text-gray-600 mt-0.5 flex-shrink-0" />
+                <p className="text-sm text-gray-700">This contact is only used if we can't reach you</p>
               </div>
             </div>
           )}

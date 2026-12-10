@@ -476,7 +476,10 @@ export default function RiderVerification() {
                     />
                     <label htmlFor="utilityBill" className="cursor-pointer">
                       {formData.utilityBill ? (
-                        <p className="text-sm font-semibold text-green-600">✓ {formData.utilityBill.name}</p>
+                        <p className="text-sm font-semibold text-green-600 flex items-center gap-1">
+                          <CheckCircle size={14} />
+                          {formData.utilityBill.name}
+                        </p>
                       ) : (
                         <div>
                           <Upload className="w-8 h-8 text-gray-400 mx-auto mb-1" />
@@ -672,9 +675,10 @@ export default function RiderVerification() {
                   </label>
                 </div>
 
-                <div className="bg-blue-50 rounded-xl p-3">
+                <div className="bg-blue-50 rounded-xl p-3 flex items-center gap-2">
+                  <Lock size={16} className="text-blue-600 flex-shrink-0" />
                   <p className="text-xs text-blue-800">
-                    🔒 Your data is encrypted and protected. We never share your personal information without consent.
+                    Your data is encrypted and protected. We never share your personal information without consent.
                   </p>
                 </div>
               </div>

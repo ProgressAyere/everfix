@@ -296,9 +296,10 @@ export default function ActiveDeliveries() {
             <p className="text-gray-600 text-center mb-6">
               Stay online to receive delivery requests. You'll be notified when new jobs are available.
             </p>
-            <div className="bg-blue-50 rounded-xl p-4 border border-blue-200 w-full">
+            <div className="bg-blue-50 rounded-xl p-4 border border-blue-200 w-full flex items-center gap-2">
+              <Lightbulb size={16} className="text-blue-600 flex-shrink-0" />
               <p className="text-sm text-blue-800 text-center">
-                💡 Keep your location services enabled for better job matching
+                Keep your location services enabled for better job matching
               </p>
             </div>
           </div>

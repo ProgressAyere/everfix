@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, CheckCircle } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
 export default function AuthPage() {
@@ -271,7 +271,10 @@ export default function AuthPage() {
               </div>
               {errors.password && <p className="text-red-500 text-sm mt-1">{errors.password}</p>}
               {isSignUp && formData.password && !errors.password && (
-                <p className="text-green-600 text-sm mt-1">✓ Strong password</p>
+                <p className="text-green-600 text-sm mt-1 flex items-center gap-1">
+                  <CheckCircle size={14} />
+                  Strong password
+                </p>
               )}
             </div>
 

@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { Package, MapPin, Clock, DollarSign, TrendingUp, Navigation, Phone, AlertCircle, CheckCircle } from 'lucide-react';
+import { Package, MapPin, Clock, DollarSign, TrendingUp, Navigation, Phone, AlertCircle, CheckCircle, Lightbulb, Star } from 'lucide-react';
 import Link from 'next/link';
 
 export default function RiderDashboard() {
@@ -248,7 +248,10 @@ export default function RiderDashboard() {
             </div>
             <div className="flex items-center justify-between">
               <span className="text-sm text-gray-600">Average Rating</span>
-              <span className="font-semibold text-yellow-600">{stats.avgRating} ⭐</span>
+              <span className="font-semibold text-yellow-600 flex items-center gap-1">
+                {stats.avgRating}
+                <Star size={16} className="text-yellow-400 fill-yellow-400" />
+              </span>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-sm text-gray-600">On-Time Delivery</span>

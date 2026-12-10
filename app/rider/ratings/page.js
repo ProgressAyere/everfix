@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { ArrowLeft, Star, TrendingUp, TrendingDown, Minus, Filter, ChevronDown, AlertCircle, CheckCircle, MessageSquare } from 'lucide-react';
+import { ArrowLeft, Star, TrendingUp, TrendingDown, Minus, Filter, ChevronDown, AlertCircle, CheckCircle, MessageSquare, Lightbulb } from 'lucide-react';
 import Link from 'next/link';
 
 const mockData = {
@@ -94,7 +94,10 @@ export default function RiderRatings() {
           <div className="space-y-2">
             {mockData.starDistribution.map(dist => (
               <div key={dist.stars} className="flex items-center gap-3">
-                <span className="text-sm font-semibold w-8">{dist.stars}★</span>
+                <span className="text-sm font-semibold w-8 flex items-center gap-1">
+                  {dist.stars}
+                  <Star size={14} className="text-yellow-400 fill-yellow-400" />
+                </span>
                 <div className="flex-1 bg-white/20 rounded-full h-2 overflow-hidden">
                   <div className="bg-yellow-400 h-2 rounded-full" style={{ width: `${dist.percentage}%` }}></div>
                 </div>
@@ -171,7 +174,10 @@ export default function RiderRatings() {
                   ></div>
                 </div>
                 {!theme.positive && (
-                  <p className="text-xs text-gray-600 mt-1">💡 Improvement opportunity</p>
+                  <p className="text-xs text-gray-600 mt-1 flex items-center gap-1">
+                    <Lightbulb size={12} className="text-blue-600" />
+                    Improvement opportunity
+                  </p>
                 )}
               </div>
             ))}
@@ -193,9 +199,10 @@ export default function RiderRatings() {
                 <button
                   key={rating}
                   onClick={() => setFilterRating(rating.toString())}
-                  className={`px-4 py-2 rounded-full text-sm font-semibold ${filterRating === rating.toString() ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700'}`}
+                  className={`px-4 py-2 rounded-full text-sm font-semibold ${filterRating === rating.toString() ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700'} flex items-center gap-1`}
                 >
-                  {rating}★
+                  {rating}
+                  <Star size={14} className={filterRating === rating.toString() ? 'fill-white' : 'fill-gray-700'} />
                 </button>
               ))}
             </div>
@@ -281,7 +288,10 @@ export default function RiderRatings() {
                       </button>
                     </div>
                   </div>
-                  <p className="text-xs text-gray-500 mt-2">💡 Keep responses professional and solution-focused</p>
+                  <p className="text-xs text-gray-500 mt-2 flex items-center gap-1">
+                    <Lightbulb size={12} className="text-blue-600" />
+                    Keep responses professional and solution-focused
+                  </p>
                 </div>
               )}
             </div>

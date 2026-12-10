@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Phone, FileText, MessageSquare, AlertTriangle } from 'lucide-react';
 
 const statusOptions = ['Pending', 'Picked Up', 'In Repair', 'Completed', 'Ready for Return'];
 
@@ -285,8 +286,9 @@ export default function JobDetailsPage() {
                 </div>
               </div>
 
-              <button className="mt-4 w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 transition">
-                📞 Call Customer
+              <button className="mt-4 w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 transition flex items-center justify-center gap-2">
+                <Phone size={18} />
+                Call Customer
               </button>
             </div>
 
@@ -318,14 +320,17 @@ export default function JobDetailsPage() {
               <h2 className="text-xl font-bold text-gray-900 mb-4">Quick Actions</h2>
               
               <div className="space-y-2">
-                <button className="w-full text-left px-4 py-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition">
-                  📋 View Order History
+                <button className="w-full text-left px-4 py-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition flex items-center gap-3">
+                  <FileText size={18} className="text-gray-600" />
+                  <span>View Order History</span>
                 </button>
-                <button className="w-full text-left px-4 py-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition">
-                  💬 Message Customer
+                <button className="w-full text-left px-4 py-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition flex items-center gap-3">
+                  <MessageSquare size={18} className="text-gray-600" />
+                  <span>Message Customer</span>
                 </button>
-                <button className="w-full text-left px-4 py-3 bg-red-50 rounded-lg hover:bg-red-100 transition text-red-700">
-                  ⚠️ Report Issue
+                <button className="w-full text-left px-4 py-3 bg-red-50 rounded-lg hover:bg-red-100 transition text-red-700 flex items-center gap-3">
+                  <AlertTriangle size={18} />
+                  <span>Report Issue</span>
                 </button>
               </div>
             </div>

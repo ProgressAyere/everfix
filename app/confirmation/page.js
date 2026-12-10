@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { Clock, MapPin } from 'lucide-react';
 
 const mockEngineers = [
   { id: 1, name: 'Chukwudi Okafor', rating: 4.8, completedJobs: 127, specialization: 'iPhone Specialist', estimatedArrival: '30-45 minutes', distance: '2.3 km away' },
@@ -153,8 +154,14 @@ export default function ConfirmationPage() {
                       </div>
 
                       <div className="flex items-center gap-4 text-sm text-gray-700">
-                        <span>⏱️ {engineer.estimatedArrival}</span>
-                        <span>📍 {engineer.distance}</span>
+                        <span className="flex items-center gap-1">
+                          <Clock size={16} />
+                          {engineer.estimatedArrival}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <MapPin size={16} />
+                          {engineer.distance}
+                        </span>
                       </div>
                     </div>
 

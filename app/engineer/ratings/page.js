@@ -277,7 +277,11 @@ export default function RateE() {
                           : 'bg-gray-100 text-gray-600'
                       }`}
                     >
-                      {star === 'all' ? 'All' : `${star}★`}
+                      {star === 'all' ? 'All' : (
+                        <span className="flex items-center gap-1">
+                          {star} <Star size={12} fill="currentColor" />
+                        </span>
+                      )}
                     </button>
                   ))}
                 </div>

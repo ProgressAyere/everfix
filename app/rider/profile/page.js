@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { ArrowLeft, Phone, Mail, Calendar, MapPin, Edit, CheckCircle, Clock, XCircle, Upload, Star, TrendingUp, DollarSign, Bell, Shield, HelpCircle, LogOut, Trash2, ChevronRight, Bike } from 'lucide-react';
+import { ArrowLeft, Phone, Mail, Calendar, MapPin, Edit, CheckCircle, Clock, XCircle, Upload, Star, TrendingUp, DollarSign, Bell, Shield, HelpCircle, LogOut, Trash2, ChevronRight, Bike, AlertTriangle } from 'lucide-react';
 import Link from 'next/link';
 
 const riderData = {
@@ -158,11 +158,35 @@ export default function RiderProfile() {
             <div className="grid grid-cols-2 gap-3">
               <div className={`p-3 rounded-lg border-2 ${riderData.vehicle.helmet ? 'bg-green-50 border-green-200' : 'bg-yellow-50 border-yellow-200'}`}>
                 <p className="text-xs text-gray-600 mb-1">Helmet</p>
-                <p className="text-sm font-bold text-gray-900">{riderData.vehicle.helmet ? '✓ Confirmed' : '⚠ Pending'}</p>
+                <p className="text-sm font-bold text-gray-900 flex items-center gap-1">
+                  {riderData.vehicle.helmet ? (
+                    <>
+                      <CheckCircle size={14} className="text-green-600" />
+                      Confirmed
+                    </>
+                  ) : (
+                    <>
+                      <AlertTriangle size={14} className="text-yellow-600" />
+                      Pending
+                    </>
+                  )}
+                </p>
               </div>
               <div className={`p-3 rounded-lg border-2 ${riderData.vehicle.deliveryBag ? 'bg-green-50 border-green-200' : 'bg-yellow-50 border-yellow-200'}`}>
                 <p className="text-xs text-gray-600 mb-1">Delivery Bag</p>
-                <p className="text-sm font-bold text-gray-900">{riderData.vehicle.deliveryBag ? '✓ Confirmed' : '⚠ Pending'}</p>
+                <p className="text-sm font-bold text-gray-900 flex items-center gap-1">
+                  {riderData.vehicle.deliveryBag ? (
+                    <>
+                      <CheckCircle size={14} className="text-green-600" />
+                      Confirmed
+                    </>
+                  ) : (
+                    <>
+                      <AlertTriangle size={14} className="text-yellow-600" />
+                      Pending
+                    </>
+                  )}
+                </p>
               </div>
             </div>
           </div>
@@ -244,7 +268,10 @@ export default function RiderProfile() {
           <h3 className="text-lg font-bold text-gray-900 mb-4">Ratings & Feedback</h3>
           <div className="bg-blue-50 rounded-lg p-3 mb-4 flex items-center gap-2">
             <TrendingUp className="w-5 h-5 text-blue-600" />
-            <p className="text-sm font-semibold text-gray-900">Average rating this month: 4.9★</p>
+            <p className="text-sm font-semibold text-gray-900 flex items-center gap-1">
+              Average rating this month: 4.9
+              <Star size={14} className="text-yellow-400 fill-yellow-400" />
+            </p>
           </div>
           <div className="space-y-3">
             {riderData.recentFeedback.map((feedback, index) => (
