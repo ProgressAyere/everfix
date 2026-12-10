@@ -1,38 +1,72 @@
-const { v4: uuidv4 } = require('uuid');
-const { signUpSchema, signInSchema, refreshTokenSchema } = require('../validators/auth.validator');
+const { signUpSchema, signInSchema } = require('../validators/auth.validator');
 const { hashPassword, comparePassword } = require('../utils/password.util');
-const { generateAccessToken, generateRefreshToken, verifyRefreshToken } = require('../utils/jwt.util');
+const {
+  generateAccessToken,
+  generateRefreshToken,
+  verifyRefreshToken
+} = require('../utils/jwt.util');
 const {
   createUser,
   findUserByEmail,
   findUserById,
   saveRefreshToken,
   findRefreshToken,
-  deleteRefreshToken,
+  revokeRefreshToken,
   deleteAllRefreshTokens,
   incrementLoginAttempts,
   resetLoginAttempts,
   isAccountLocked,
-  getNextUserNumber
+  getNextUserNumber,
+  buildUserCode
 } = require('../utils/storage.util');
-const supabase = require('../config/supabase');
 
-const generateUserId = (role, number) => {
-  const prefix = role === 'customer' ? 'CUST' : role === 'engineer' ? 'ENG' : 'RDR';
-  const year = new Date().getFullYear();
-  const paddedNumber = String(number).padStart(4, '0');
-  return `${prefix}-${year}-${paddedNumber}`;
+// Fail fast if secrets are missing
+if (!process.env.JWT_SECRET || !process.env.JWT_REFRESH_SECRET) {
+  throw new Error('Missing JWT_SECRET or JWT_REFRESH_SECRET');
+}
+
+const REFRESH_DAYS = parseInt(process.env.JWT_REFRESH_EXPIRES_IN) || 30;
+const COOKIE_OPTIONS = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: 'strict',
+  maxAge: REFRESH_DAYS * 24 * 60 * 60 * 1000
+};
+
+const toUserResponse = (user) => ({
+  id: user.id,
+  userCode: user.user_code,
+  email: user.email,
+  fullName: user.full_name,
+  role: user.role,
+  isVerified: user.is_verified,
+  verificationStatus: user.verification_status,
+  createdAt: user.created_at,
+  updatedAt: user.updated_at
+});
+
+const handleValidationError = (error, res) => {
+  if (error.name === 'ZodError') {
+    res.status(400).json({
+      success: false,
+      message: 'Validation error',
+      errors: error.errors.map((e) => ({
+        field: e.path.join('.'),
+        message: e.message
+      }))
+    });
+    return true;
+  }
+  return false;
 };
 
 // Sign Up
 const signUp = async (req, res) => {
   try {
-    // Validate request body
-    const validatedData = signUpSchema.parse(req.body);
-    const { email, password, fullName, role } = validatedData;
+    const { email, password, fullName, role } = signUpSchema.parse(req.body);
+    const normalizedEmail = email.toLowerCase();
 
-    // Check if user already exists
-    const existingUser = await findUserByEmail(email);
+    const existingUser = await findUserByEmail(normalizedEmail);
     if (existingUser) {
       return res.status(409).json({
         success: false,
@@ -40,85 +74,40 @@ const signUp = async (req, res) => {
       });
     }
 
-    // Create user in Supabase Auth first
-    const { data: authData, error: authError } = await supabase.auth.admin.createUser({
-      email,
-      password,
-      email_confirm: true,
-      user_metadata: {
-        full_name: fullName,
-        role: role
-      }
-    });
-
-    if (authError) {
-      console.error('Supabase auth creation error:', authError);
-      return res.status(500).json({
-        success: false,
-        message: 'Failed to create user account'
-      });
-    }
-
-    // Hash password for local storage
     const hashedPassword = await hashPassword(password);
-
-    // Generate unique user ID
     const userNumber = await getNextUserNumber(role);
-    const userId = generateUserId(role, userNumber);
+    const userCode = buildUserCode(role, userNumber);
 
-    // Create user in local database
-    const user = {
-      id: userId,
-      email,
+    const created = await createUser({
+      userCode,
+      email: normalizedEmail,
       password: hashedPassword,
       fullName,
       role,
       isVerified: false,
-      verificationStatus: 'unverified',
-      createdAt: new Date(),
-      updatedAt: new Date()
-    };
-
-    await createUser(user);
-
-    // Generate tokens
-    const accessToken = generateAccessToken(user.id, user.email, user.role);
-    const refreshToken = generateRefreshToken(user.id);
-
-    // Save refresh token
-    await saveRefreshToken(user.id, refreshToken);
-
-    // Set refresh token in httpOnly cookie
-    res.cookie('refreshToken', refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      maxAge: 30 * 24 * 60 * 60 * 1000 // 30 days
+      verificationStatus: 'unverified'
     });
 
-    // Return user data (without password)
-    const { password: _, ...userWithoutPassword } = user;
+    const accessToken = generateAccessToken(created.id, created.email, created.role);
+    const refreshToken = generateRefreshToken(created.id);
+
+    await saveRefreshToken(created.id, refreshToken, {
+      ip: req.ip,
+      userAgent: req.headers['user-agent']
+    });
+
+    res.cookie('refreshToken', refreshToken, COOKIE_OPTIONS);
 
     res.status(201).json({
       success: true,
       message: 'User registered successfully',
       data: {
-        user: userWithoutPassword,
+        user: toUserResponse(created),
         accessToken
       }
     });
   } catch (error) {
-    if (error.name === 'ZodError') {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation error',
-        errors: error.errors.map(e => ({
-          field: e.path.join('.'),
-          message: e.message
-        }))
-      });
-    }
-
+    if (handleValidationError(error, res)) return;
     console.error('Sign up error:', error);
     res.status(500).json({
       success: false,
@@ -130,88 +119,63 @@ const signUp = async (req, res) => {
 // Sign In
 const signIn = async (req, res) => {
   try {
-    // Validate request body
-    const validatedData = signInSchema.parse(req.body);
-    const { email, password } = validatedData;
+    const { email, password } = signInSchema.parse(req.body);
+    const normalizedEmail = email.toLowerCase();
 
-    // Check if account is locked
-    if (await isAccountLocked(email)) {
+    if (await isAccountLocked(normalizedEmail)) {
       return res.status(423).json({
         success: false,
         message: 'Account temporarily locked due to multiple failed login attempts. Please try again later.'
       });
     }
 
-    // Find user
-    const user = await findUserByEmail(email);
+    const user = await findUserByEmail(normalizedEmail);
     if (!user) {
-      await incrementLoginAttempts(email, null, req.ip);
+      await incrementLoginAttempts(normalizedEmail, null, req.ip);
       return res.status(401).json({
         success: false,
         message: 'Invalid email or password'
       });
     }
 
-    // Verify password
     const isPasswordValid = await comparePassword(password, user.password);
     if (!isPasswordValid) {
-      await incrementLoginAttempts(email, user.id, req.ip);
+      await incrementLoginAttempts(normalizedEmail, user.id, req.ip);
       return res.status(401).json({
         success: false,
         message: 'Invalid email or password'
       });
     }
 
-    // Reset login attempts on successful login
-    await resetLoginAttempts(email, user.id, req.ip);
+    if (user.is_deactivated) {
+      return res.status(403).json({
+        success: false,
+        message: 'This account has been deactivated. Please contact support.'
+      });
+    }
 
-    // Generate tokens
+    await resetLoginAttempts(normalizedEmail);
+
     const accessToken = generateAccessToken(user.id, user.email, user.role);
     const refreshToken = generateRefreshToken(user.id);
 
-    // Save refresh token
-    await saveRefreshToken(user.id, refreshToken);
-
-    // Set refresh token in httpOnly cookie
-    res.cookie('refreshToken', refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      maxAge: 30 * 24 * 60 * 60 * 1000 // 30 days
+    await saveRefreshToken(user.id, refreshToken, {
+      ip: req.ip,
+      userAgent: req.headers['user-agent']
     });
 
-    // Return user data (without password)
-    const userResponse = {
-      id: user.id,
-      email: user.email,
-      fullName: user.full_name,
-      role: user.role,
-      isVerified: user.is_verified,
-      verificationStatus: user.verification_status,
-      createdAt: user.created_at,
-      updatedAt: user.updated_at
-    };
+    res.cookie('refreshToken', refreshToken, COOKIE_OPTIONS);
 
     res.status(200).json({
       success: true,
       message: 'Login successful',
       data: {
-        user: userResponse,
+        user: toUserResponse(user),
         accessToken
       }
     });
   } catch (error) {
-    if (error.name === 'ZodError') {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation error',
-        errors: error.errors.map(e => ({
-          field: e.path.join('.'),
-          message: e.message
-        }))
-      });
-    }
-
+    if (handleValidationError(error, res)) return;
     console.error('Sign in error:', error);
     res.status(500).json({
       success: false,
@@ -226,33 +190,23 @@ const signOut = async (req, res) => {
     const refreshToken = req.cookies.refreshToken;
 
     if (refreshToken) {
-      // Verify and decode token
       const decoded = verifyRefreshToken(refreshToken);
-      
-      // Delete refresh token from storage
-      await deleteRefreshToken(decoded.userId, refreshToken);
+      await revokeRefreshToken(decoded.userId, refreshToken);
     }
-
-    // Clear cookie
-    res.clearCookie('refreshToken', {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict'
-    });
-
-    res.status(200).json({
-      success: true,
-      message: 'Logged out successfully'
-    });
   } catch (error) {
-    // Even if token verification fails, clear the cookie
-    res.clearCookie('refreshToken');
-    
-    res.status(200).json({
-      success: true,
-      message: 'Logged out successfully'
-    });
+    // Token invalid or already revoked: nothing to do
   }
+
+  res.clearCookie('refreshToken', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'strict'
+  });
+
+  res.status(200).json({
+    success: true,
+    message: 'Logged out successfully'
+  });
 };
 
 // Refresh Access Token
@@ -267,10 +221,16 @@ const refreshAccessToken = async (req, res) => {
       });
     }
 
-    // Verify refresh token
-    const decoded = verifyRefreshToken(refreshToken);
+    let decoded;
+    try {
+      decoded = verifyRefreshToken(refreshToken);
+    } catch (error) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid or expired refresh token'
+      });
+    }
 
-    // Check if refresh token exists in storage
     const storedToken = await findRefreshToken(decoded.userId, refreshToken);
     if (!storedToken) {
       return res.status(401).json({
@@ -279,43 +239,35 @@ const refreshAccessToken = async (req, res) => {
       });
     }
 
-    // Find user
     const user = await findUserById(decoded.userId);
-    if (!user) {
-      return res.status(404).json({
+    if (!user || user.is_deactivated) {
+      return res.status(401).json({
         success: false,
-        message: 'User not found'
+        message: 'Account not available'
       });
     }
 
-    // Generate new access token
     const accessToken = generateAccessToken(user.id, user.email, user.role);
 
     res.status(200).json({
       success: true,
-      message: 'Token refreshed successfully',
-      data: {
-        accessToken
-      }
+      message: 'Access token refreshed',
+      data: { accessToken }
     });
   } catch (error) {
     console.error('Refresh token error:', error);
-    res.status(401).json({
+    res.status(500).json({
       success: false,
-      message: 'Invalid or expired refresh token'
+      message: 'Internal server error'
     });
   }
 };
 
-// Sign Out All Devices
-const signOutAll = async (req, res) => {
+// Log out of every device
+const logoutAllDevices = async (req, res) => {
   try {
-    const userId = req.user.userId;
+    await deleteAllRefreshTokens(req.user.userId);
 
-    // Delete all refresh tokens for this user
-    await deleteAllRefreshTokens(userId);
-
-    // Clear cookie
     res.clearCookie('refreshToken', {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
@@ -324,319 +276,10 @@ const signOutAll = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      message: 'Logged out from all devices successfully'
+      message: 'Logged out from all devices'
     });
   } catch (error) {
-    console.error('Sign out all error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Internal server error'
-    });
-  }
-};
-
-// Forgot Password
-const forgotPassword = async (req, res) => {
-  try {
-    const { email } = req.body;
-
-    if (!email) {
-      return res.status(400).json({
-        success: false,
-        message: 'Email is required'
-      });
-    }
-
-    console.log('Forgot password request for:', email);
-
-    // Check if user exists in our database
-    const user = await findUserByEmail(email);
-    if (!user) {
-      console.log('User not found in database:', email);
-      // Return success even if user doesn't exist (security best practice)
-      return res.status(200).json({
-        success: true,
-        message: 'If an account exists with this email, you will receive password reset instructions'
-      });
-    }
-
-    console.log('User found, attempting to send reset email via Supabase...');
-
-    // Send password reset email using Supabase Auth
-    const { data, error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${process.env.FRONTEND_URL}/reset-password`
-    });
-
-    if (error) {
-      console.error('Supabase reset password error:', error);
-      console.error('Error details:', JSON.stringify(error, null, 2));
-      return res.status(500).json({
-        success: false,
-        message: 'Failed to send reset email: ' + error.message
-      });
-    }
-
-    console.log('Reset email sent successfully via Supabase');
-    console.log('Response data:', data);
-
-    res.status(200).json({
-      success: true,
-      message: 'Password reset instructions sent to your email'
-    });
-  } catch (error) {
-    console.error('Forgot password error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Internal server error'
-    });
-  }
-};
-
-// Reset Password
-const resetPassword = async (req, res) => {
-  try {
-    const { password, token } = req.body;
-
-    if (!password || !token) {
-      return res.status(400).json({
-        success: false,
-        message: 'Password and token are required'
-      });
-    }
-
-    // Get user from token
-    const { data: { user }, error: userError } = await supabase.auth.getUser(token);
-
-    if (userError || !user) {
-      console.error('Get user error:', userError);
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid or expired reset token'
-      });
-    }
-
-    // Hash the new password and update in our database
-    const hashedPassword = await hashPassword(password);
-    const dbUser = await findUserByEmail(user.email);
-    
-    if (dbUser) {
-      await supabase
-        .from('users')
-        .update({ password: hashedPassword, updated_at: new Date() })
-        .eq('email', user.email);
-      
-      // Clear all failed login attempts after successful password reset
-      await supabase
-        .from('login_attempts')
-        .delete()
-        .eq('email', user.email.toLowerCase());
-    }
-
-    res.status(200).json({
-      success: true,
-      message: 'Password reset successfully'
-    });
-  } catch (error) {
-    console.error('Reset password error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Internal server error'
-    });
-  }
-};
-
-// Delete User (Admin)
-const deleteUser = async (req, res) => {
-  try {
-    const { email } = req.params;
-
-    if (!email) {
-      return res.status(400).json({
-        success: false,
-        message: 'Email is required'
-      });
-    }
-
-    // Delete from Supabase Auth
-    const { data: userData } = await supabase.auth.admin.listUsers();
-    const authUser = userData.users.find(u => u.email === email);
-    
-    if (authUser) {
-      await supabase.auth.admin.deleteUser(authUser.id);
-    }
-
-    // Delete from local database
-    await supabase.from('users').delete().eq('email', email);
-
-    res.status(200).json({
-      success: true,
-      message: 'User deleted successfully'
-    });
-  } catch (error) {
-    console.error('Delete user error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Internal server error'
-    });
-  }
-};
-
-// Deactivate Account (Customer)
-const deactivateAccount = async (req, res) => {
-  try {
-    const { email } = req.body;
-
-    if (!email) {
-      return res.status(400).json({
-        success: false,
-        message: 'Email is required'
-      });
-    }
-
-    const deletionDate = new Date();
-    deletionDate.setDate(deletionDate.getDate() + 30);
-
-    await supabase
-      .from('users')
-      .update({
-        is_deactivated: true,
-        deactivation_date: new Date().toISOString(),
-        scheduled_deletion_date: deletionDate.toISOString(),
-        updated_at: new Date().toISOString()
-      })
-      .eq('email', email);
-
-    res.status(200).json({
-      success: true,
-      message: 'Account deactivated. You have 30 days to reactivate.'
-    });
-  } catch (error) {
-    console.error('Deactivate account error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Internal server error'
-    });
-  }
-};
-
-// Admin Login
-const adminLogin = async (req, res) => {
-  try {
-    const { email, password } = req.body;
-
-    const { data, error } = await supabase
-      .from('admins')
-      .select('*')
-      .eq('email', email)
-      .single();
-
-    if (error || !data) {
-      return res.status(401).json({
-        success: false,
-        message: 'Invalid credentials'
-      });
-    }
-
-    const isPasswordValid = await comparePassword(password, data.password);
-    if (!isPasswordValid) {
-      return res.status(401).json({
-        success: false,
-        message: 'Invalid credentials'
-      });
-    }
-
-    res.status(200).json({
-      success: true,
-      message: 'Credentials verified'
-    });
-  } catch (error) {
-    console.error('Admin login error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Internal server error'
-    });
-  }
-};
-
-// Admin Security Verification
-const adminVerifySecurity = async (req, res) => {
-  try {
-    const { email, securityAnswers } = req.body;
-
-    const { data, error } = await supabase
-      .from('admins')
-      .select('*')
-      .eq('email', email)
-      .single();
-
-    if (error || !data) {
-      return res.status(401).json({
-        success: false,
-        message: 'Invalid request'
-      });
-    }
-
-    const answers = [
-      data.security_answer_1?.toLowerCase().trim(),
-      data.security_answer_2?.toLowerCase().trim(),
-      data.security_answer_3?.toLowerCase().trim()
-    ];
-
-    const providedAnswers = securityAnswers.map(a => a.toLowerCase().trim());
-
-    if (answers[0] !== providedAnswers[0] || 
-        answers[1] !== providedAnswers[1] || 
-        answers[2] !== providedAnswers[2]) {
-      return res.status(401).json({
-        success: false,
-        message: 'Security verification failed'
-      });
-    }
-
-    const token = generateAccessToken(data.id, data.email, 'admin');
-
-    res.status(200).json({
-      success: true,
-      message: 'Login successful',
-      token,
-      admin: {
-        id: data.id,
-        email: data.email,
-        name: data.name
-      }
-    });
-  } catch (error) {
-    console.error('Admin security verification error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Internal server error'
-    });
-  }
-};
-
-// Unlock Account
-const unlockAccount = async (req, res) => {
-  try {
-    const { email } = req.body;
-
-    if (!email) {
-      return res.status(400).json({
-        success: false,
-        message: 'Email is required'
-      });
-    }
-
-    await supabase
-      .from('login_attempts')
-      .delete()
-      .eq('email', email.toLowerCase());
-
-    res.status(200).json({
-      success: true,
-      message: 'Account unlocked successfully'
-    });
-  } catch (error) {
-    console.error('Unlock account error:', error);
+    console.error('Logout all error:', error);
     res.status(500).json({
       success: false,
       message: 'Internal server error'
@@ -649,12 +292,5 @@ module.exports = {
   signIn,
   signOut,
   refreshAccessToken,
-  signOutAll,
-  forgotPassword,
-  resetPassword,
-  deleteUser,
-  deactivateAccount,
-  adminLogin,
-  adminVerifySecurity,
-  unlockAccount
+  logoutAllDevices
 };
