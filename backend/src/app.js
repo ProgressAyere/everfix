@@ -43,6 +43,8 @@ app.get('/health', (req, res) => {
 
 // API routes
 app.use('/api/auth', authRoutes);
+const orderRoutes = require('./routes/order.routes');
+app.use('/api/orders', orderRoutes);
 
 // 404 handler
 app.use((req, res) => {

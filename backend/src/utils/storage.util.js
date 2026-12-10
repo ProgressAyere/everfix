@@ -1,3 +1,6 @@
+// --- top of backend/utils/storage.util.js, after imports ---
+const isUuid = (v) =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v || '');
 const crypto = require('crypto');
 const supabase = require('../config/supabase');
 
@@ -55,7 +58,16 @@ const findUserByEmail = async (email) => {
     .eq('email', email.toLowerCase())
     .single();
 
+  // PGRST116 = no rows found; treat as "not found", not an error
   if (error && error.code !== 'PGRST116') throw error;
+  if (!data) return null;
+
+  // guard against the old readable-code-in-id bug
+  if (!isUuid(data.id)) {
+    console.warn('user.id is not a UUID:', data.id);
+    return null;
+  }
+
   return data;
 };
 

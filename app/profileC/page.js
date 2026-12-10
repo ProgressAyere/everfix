@@ -196,20 +196,21 @@ export default function ProfileC() {
   };
 
   const loadOrders = async () => {
-    try {
-      const user = JSON.parse(localStorage.getItem('user') || '{}');
-      if (user.id) {
-        const { data } = await supabase
-          .from('orders')
-          .select('*')
-          .eq('user_id', user.id)
-          .order('created_at', { ascending: false });
-        if (data) setOrders(data);
-      }
-    } catch (error) {
-      console.error('Error loading orders:', error);
+  try {
+    const user = JSON.parse(localStorage.getItem('user') || '{}');
+    if (user.id) {
+      const { data, error } = await supabase
+        .from('orders')
+        .select('*')
+        .eq('customer_id', user.id)
+        .order('created_at', { ascending: false });
+      if (error) console.error('Error loading orders:', error);
+      if (data) setOrders(data);
     }
-  };
+  } catch (error) {
+    console.error('Error loading orders:', error);
+  }
+};
 
   const handleProfileImageChange = async (e) => {
     const file = e.target.files[0];
