@@ -6,7 +6,7 @@ const {
   verifyRefreshToken
 } = require('../utils/jwt.util');
 const {
-  createUser,
+  registerUser,
   findUserByEmail,
   findUserById,
   saveRefreshToken,
@@ -16,8 +16,7 @@ const {
   incrementLoginAttempts,
   resetLoginAttempts,
   isAccountLocked,
-  getNextUserNumber,
-  buildUserCode
+  reactivateUser
 } = require('../utils/storage.util');
 
 // Fail fast if secrets are missing
@@ -29,6 +28,8 @@ const REFRESH_DAYS = parseInt(process.env.JWT_REFRESH_EXPIRES_IN) || 30;
 const COOKIE_OPTIONS = {
   httpOnly: true,
   secure: process.env.NODE_ENV === 'production',
+  // 'strict' only works when the site and API share the same domain.
+  // If your Next.js app and API are on different domains, use 'none' (requires secure: true).
   sameSite: 'strict',
   maxAge: REFRESH_DAYS * 24 * 60 * 60 * 1000
 };
@@ -47,10 +48,11 @@ const toUserResponse = (user) => ({
 
 const handleValidationError = (error, res) => {
   if (error.name === 'ZodError') {
+    const issues = error.issues || error.errors || []; // issues = Zod v4, errors = Zod v3
     res.status(400).json({
       success: false,
       message: 'Validation error',
-      errors: error.errors.map((e) => ({
+      errors: issues.map((e) => ({
         field: e.path.join('.'),
         message: e.message
       }))
@@ -58,6 +60,14 @@ const handleValidationError = (error, res) => {
     return true;
   }
   return false;
+};
+
+// A real bcrypt compare against a throwaway hash, so "unknown email" takes as
+// long as "wrong password" and attackers can't tell which emails exist.
+let dummyHash = null;
+const burnPasswordCheck = async (password) => {
+  if (!dummyHash) dummyHash = await hashPassword('timing-safe-dummy-password');
+  await comparePassword(password, dummyHash);
 };
 
 // Sign Up
@@ -75,17 +85,16 @@ const signUp = async (req, res) => {
     }
 
     const hashedPassword = await hashPassword(password);
-    const userNumber = await getNextUserNumber(role);
-    const userCode = buildUserCode(role, userNumber);
 
-    const created = await createUser({
-      userCode,
+    // Creates the Supabase auth user AND the users row with the same id
+    // (required for RLS), and rolls back the auth user if anything fails.
+    // Also rejects any role other than customer / engineer / rider.
+    const created = await registerUser({
       email: normalizedEmail,
-      password: hashedPassword,
+      plainPassword: password,
+      passwordHash: hashedPassword,
       fullName,
-      role,
-      isVerified: false,
-      verificationStatus: 'unverified'
+      role
     });
 
     const accessToken = generateAccessToken(created.id, created.email, created.role);
@@ -108,6 +117,22 @@ const signUp = async (req, res) => {
     });
   } catch (error) {
     if (handleValidationError(error, res)) return;
+
+    // Two signups racing for the same email: caught by Supabase Auth or the unique index
+    if (error.code === 'email_exists' || error.code === '23505') {
+      return res.status(409).json({
+        success: false,
+        message: 'User with this email already exists'
+      });
+    }
+    if (error.status === 400 && error.message === 'Invalid role') {
+      return res.status(400).json({
+        success: false,
+        message: 'Validation error',
+        errors: [{ field: 'role', message: 'Invalid role' }]
+      });
+    }
+
     console.error('Sign up error:', error);
     res.status(500).json({
       success: false,
@@ -130,7 +155,10 @@ const signIn = async (req, res) => {
     }
 
     const user = await findUserByEmail(normalizedEmail);
-    if (!user) {
+    // Admins must use /api/auth/admin/login (password + security questions).
+    // Here they look exactly like an unknown email.
+    if (!user || user.role === 'admin') {
+      await burnPasswordCheck(password);
       await incrementLoginAttempts(normalizedEmail, null, req.ip);
       return res.status(401).json({
         success: false,
@@ -148,10 +176,19 @@ const signIn = async (req, res) => {
     }
 
     if (user.is_deactivated) {
-      return res.status(403).json({
-        success: false,
-        message: 'This account has been deactivated. Please contact support.'
-      });
+      const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+      const withinGracePeriod =
+        user.deactivated_at && Date.now() - new Date(user.deactivated_at).getTime() < THIRTY_DAYS_MS;
+
+      if (!withinGracePeriod) {
+        return res.status(403).json({
+          success: false,
+          message: 'This account has been deactivated. Please contact support.'
+        });
+      }
+      // Correct password within 30 days: bring the account back
+      await reactivateUser(user.id);
+      user.is_deactivated = false;
     }
 
     await resetLoginAttempts(normalizedEmail);
