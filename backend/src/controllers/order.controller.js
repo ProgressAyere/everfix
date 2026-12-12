@@ -237,16 +237,65 @@ const updateOrderStage = async (req, res) => {
       });
     }
 
-    const { data: order, error } = await supabase
+    const { data: current, error: readError } = await supabase
       .from('orders')
-      .update({ stage })
+      .select('id, stage, customer_id, rider_id, engineer_id')
       .eq('id', orderId)
-      .select()
-      .single();
+      .maybeSingle();
+
+    if (readError) throw readError;
+
+    if (!current) {
+      return res.status(404).json({
+        success: false,
+        message: 'Order not found'
+      });
+    }
+
+    const role = req.user?.role;
+    const userId = req.user?.userId;
+
+    if (!canMove(role, current.stage, stage)) {
+      return res.status(403).json({
+        success: false,
+        message: `Role ${role} may not move order from ${current.stage} to ${stage}`
+      });
+    }
+
+    if (role === 'customer' && current.customer_id !== userId) {
+      return res.status(403).json({ success: false, message: 'Not your order' });
+    }
+
+    if (role === 'rider' && stage === 'on_the_way' && current.rider_id) {
+      return res.status(403).json({ success: false, message: 'Order already taken' });
+    }
+
+    if (role === 'rider' && stage !== 'on_the_way' && current.rider_id !== userId) {
+      return res.status(403).json({ success: false, message: 'Not your order' });
+    }
+
+    if (role === 'engineer' && current.engineer_id !== userId) {
+      return res.status(403).json({ success: false, message: 'Not your order' });
+    }
+
+    const patch = { stage, last_changed_by: userId };
+
+    if (role === 'rider' && stage === 'on_the_way') {
+      patch.rider_id = userId;
+    }
+
+    let query = supabase
+      .from('orders')
+      .update(patch)
+      .eq('id', orderId);
+
+    if (role === 'rider' && stage === 'on_the_way') {
+      query = query.is('rider_id', null);
+    }
+
+    const { data: order, error } = await query.select().single();
 
     if (error) {
-      // The guard raises for illegal transitions and protected fields.
-      // 42501 is insufficient privilege, P0001 is a raised exception.
       const status = error.code === '42501' || error.code === 'P0001' ? 403 : 400;
       return res.status(status).json({
         success: false,
@@ -268,28 +317,6 @@ const updateOrderStage = async (req, res) => {
     });
   }
 };
-
-const { data: current, error: readError } = await supabase
-  .from('orders')
-  .select('id, stage, customer_id, rider_id, engineer_id')
-  .eq('id', orderId)
-  .maybeSingle();
-
-if (readError) throw readError;
-if (!current) return res.status(404).json({ success: false, message: 'Order not found' });
-
-const role = req.user?.role;
-const userId = req.user?.userId;
-
-if (!canMove(role, current.stage, stage)) {
-  return res.status(403).json({ success: false, message: `Role ${role} may not move order from ${current.stage} to ${stage}` });
-}
-
-// Ownership checks
-if (role === 'customer' && current.customer_id !== userId) return res.status(403).json({ success: false, message: 'Not your order' });
-if (role === 'rider' && stage === 'on_the_way' && current.rider_id) return res.status(403).json({ success: false, message: 'Order already taken' });
-if (role === 'rider' && stage !== 'on_the_way' && current.rider_id !== userId) return res.status(403).json({ success: false, message: 'Not your order' });
-if (role === 'engineer' && current.engineer_id !== userId) return res.status(403).json({ success: false, message: 'Not your order' });
 
 module.exports = {
   createOrder,
