@@ -1,95 +1,97 @@
 const { createOrderSchema } = require('../validators/order.validator');
 const supabase = require('../config/supabase');
 
-const ROLE_RULES = {
-  customer: { from: ['pending', 'assigned'], to: ['cancelled'] },
-  rider: [
-    { from: ['assigned'], to: ['on_the_way'] },
-    { from: ['on_the_way'], to: ['picked_up'] },
-    { from: ['repaired'], to: ['returning'] },
-    { from: ['returning'], to: ['completed'] }
-  ],
-  engineer: [
-    { from: ['picked_up'], to: ['in_repair'] },
-    { from: ['in_repair'], to: ['repaired'] }
-  ]
+// Valid order statuses
+const ORDER_STATUSES = {
+  AWAITING_BIDS: 'awaiting_bids',
+  BID_ACCEPTED: 'bid_accepted',
+  PICKUP_SCHEDULED: 'pickup_scheduled',
+  PICKED_UP: 'picked_up',
+  IN_TRANSIT_TO_ENGINEER: 'in_transit_to_engineer',
+  WITH_ENGINEER: 'with_engineer',
+  IN_REPAIR: 'in_repair',
+  REPAIR_COMPLETED: 'repair_completed',
+  IN_TRANSIT_TO_CUSTOMER: 'in_transit_to_customer',
+  DELIVERED: 'delivered',
+  COMPLETED: 'completed',
+  CANCELLED: 'cancelled'
 };
 
-const canMove = (role, from, to) => {
-  if (role === 'admin') return true;
-  const rules = Array.isArray(ROLE_RULES[role]) ? ROLE_RULES[role] : [ROLE_RULES[role]];
-  return rules.some(r => r && r.from.includes(from) && r.to.includes(to));
-};
-
+// Helper function to validate UUID
 const isUuid = (value) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value || '');
 
-const buildOrderCode = async () => {
+// Generate unique order code
+const generateOrderCode = async () => {
   const year = new Date().getFullYear();
-
-  const { data, error } = await supabase.rpc('next_code_number', {
-    seq_name: 'order_code_seq'
-  });
-
-  if (error) throw error;
-
-  return `ORD-${year}-${String(data).padStart(4, '0')}`;
+  const random = Math.floor(Math.random() * 10000).toString().padStart(4, '0');
+  return `ORD-${year}-${random}`;
 };
 
+/**
+ * CREATE NEW ORDER (Customer only)
+ * POST /api/orders
+ */
 const createOrder = async (req, res) => {
   try {
     const userId = req.user?.userId;
+    const userRole = req.user?.role;
+
+    // Only customers can create orders
+    if (userRole !== 'customer') {
+      return res.status(403).json({
+        success: false,
+        message: 'Only customers can create orders'
+      });
+    }
 
     if (!isUuid(userId)) {
       return res.status(401).json({
         success: false,
-        message: 'Authenticated user id is invalid'
+        message: 'Invalid user authentication'
       });
     }
 
-    const data = createOrderSchema.parse(req.body);
-    const orderCode = await buildOrderCode();
+    // Validate request data
+    const validatedData = createOrderSchema.parse(req.body);
+    
+    // Generate unique order code
+    const orderCode = await generateOrderCode();
 
+    // Create order in database
     const { data: order, error } = await supabase
       .from('orders')
       .insert([
         {
           order_code: orderCode,
-          user_id: userId,
-          device_brand: data.deviceBrand,
-          device_model: data.deviceModel,
-          issue_description: data.issueDescription,
-          pickup_address: data.pickupAddress,
-          pickup_lga: data.pickupLga,
-          pickup_state: data.pickupState,
-          pickup_phone: data.pickupPhone,
-          scheduled_pickup_at: data.scheduledPickupAt || null,
-          status: 'pending'
+          customer_id: userId,
+          device_type: validatedData.deviceType || 'phone',
+          device_brand: validatedData.deviceBrand,
+          device_model: validatedData.deviceModel,
+          device_color: validatedData.deviceColor,
+          device_condition: validatedData.deviceCondition,
+          problem_description: validatedData.issueDescription,
+          additional_info: validatedData.additionalInfo,
+          pickup_address: validatedData.pickupAddress,
+          pickup_lga: validatedData.pickupLga,
+          pickup_state: validatedData.pickupState,
+          pickup_phone: validatedData.pickupPhone,
+          pickup_date: validatedData.scheduledPickupAt,
+          needs_rider: validatedData.needsRider || false,
+          status: ORDER_STATUSES.AWAITING_BIDS
         }
       ])
       .select()
       .single();
 
-    if (error) throw error;
-
-    const { error: historyError } = await supabase
-      .from('order_status_history')
-      .insert([
-        {
-          order_id: order.id,
-          status: 'pending',
-          note: 'Order created',
-          changed_by: userId
-        }
-      ]);
-
-    if (historyError) {
-      console.error('Order history insert failed:', historyError);
+    if (error) {
+      console.error('Database error creating order:', error);
+      throw error;
     }
 
     return res.status(201).json({
       success: true,
-      message: 'Order created successfully',
+      message: 'Order created successfully. Engineers can now bid on your repair request.',
       data: order
     });
   } catch (error) {
@@ -97,230 +99,519 @@ const createOrder = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: 'Validation error',
-        errors: error.errors.map((item) => ({
-          field: item.path.join('.'),
-          message: item.message
+        errors: error.errors.map((err) => ({
+          field: err.path.join('.'),
+          message: err.message
         }))
       });
     }
 
     console.error('Create order error:', error);
-
     return res.status(500).json({
       success: false,
-      message: 'Internal server error'
+      message: 'Failed to create order. Please try again.'
     });
   }
 };
 
-const listMyOrders = async (req, res) => {
+/**
+ * GET ALL ORDERS (Filtered by user role)
+ * GET /api/orders
+ */
+const getOrders = async (req, res) => {
   try {
     const userId = req.user?.userId;
+    const userRole = req.user?.role;
+    const { status, limit = 50, offset = 0 } = req.query;
 
     if (!isUuid(userId)) {
       return res.status(401).json({
         success: false,
-        message: 'Authenticated user id is invalid'
+        message: 'Invalid user authentication'
       });
     }
 
-    const { data, error } = await supabase
-      .from('orders')
-      .select('*')
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false });
+    let query = supabase.from('orders').select(`
+      *,
+      customer:customer_id(id, full_name, email, phone_number),
+      engineer:engineer_id(id, full_name, email, phone_number),
+      rider:rider_id(id, full_name, email, phone_number),
+      bids(count)
+    `, { count: 'exact' });
 
-    if (error) throw error;
+    // Filter based on user role
+    if (userRole === 'customer') {
+      query = query.eq('customer_id', userId);
+    } else if (userRole === 'engineer') {
+      // Engineers see: orders awaiting bids + orders assigned to them
+      query = query.or(`status.eq.${ORDER_STATUSES.AWAITING_BIDS},engineer_id.eq.${userId}`);
+    } else if (userRole === 'rider') {
+      // Riders see: orders needing pickup + orders assigned to them
+      query = query.or(`needs_rider.eq.true,rider_id.eq.${userId}`);
+    } else if (userRole === 'admin') {
+      // Admin sees all orders (no filter)
+    } else {
+      return res.status(403).json({
+        success: false,
+        message: 'Invalid user role'
+      });
+    }
+
+    // Optional status filter
+    if (status) {
+      query = query.eq('status', status);
+    }
+
+    // Pagination
+    query = query.range(parseInt(offset), parseInt(offset) + parseInt(limit) - 1);
+
+    // Order by most recent
+    query = query.order('created_at', { ascending: false });
+
+    const { data: orders, error, count } = await query;
+
+    if (error) {
+      console.error('Database error fetching orders:', error);
+      throw error;
+    }
 
     return res.status(200).json({
       success: true,
-      data
-    });
-  } catch (error) {
-    console.error('List orders error:', error);
-
-    return res.status(500).json({
-      success: false,
-      message: 'Internal server error'
-    });
-  }
-};
-
-const trackOrder = async (req, res) => {
-  try {
-    const userId = req.user?.userId;
-    const orderId = req.params.id;
-
-    if (!isUuid(userId)) {
-      return res.status(401).json({
-        success: false,
-        message: 'Authenticated user id is invalid'
-      });
-    }
-
-    if (!isUuid(orderId)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid order id'
-      });
-    }
-
-    const { data: order, error } = await supabase
-      .from('orders')
-      .select('*')
-      .eq('id', orderId)
-      .eq('user_id', userId)
-      .maybeSingle();
-
-    if (error) throw error;
-
-    if (!order) {
-      return res.status(404).json({
-        success: false,
-        message: 'Order not found'
-      });
-    }
-
-    const { data: history, error: historyError } = await supabase
-      .from('order_status_history')
-      .select('*')
-      .eq('order_id', order.id)
-      .order('created_at', { ascending: true });
-
-    if (historyError) throw historyError;
-
-    return res.status(200).json({
-      success: true,
-      data: {
-        order,
-        history: history || []
+      data: orders || [],
+      pagination: {
+        total: count,
+        limit: parseInt(limit),
+        offset: parseInt(offset)
       }
     });
   } catch (error) {
-    console.error('Track order error:', error);
-
+    console.error('Get orders error:', error);
     return res.status(500).json({
       success: false,
-      message: 'Internal server error'
+      message: 'Failed to fetch orders'
     });
   }
 };
 
-const ALLOWED_STAGES = [
-  'pending',
-  'assigned',
-  'on_the_way',
-  'picked_up',
-  'in_repair',
-  'repaired',
-  'returning',
-  'completed',
-  'cancelled'
-];
-
-const updateOrderStage = async (req, res) => {
+/**
+ * GET SINGLE ORDER DETAILS
+ * GET /api/orders/:id
+ */
+const getOrderById = async (req, res) => {
   try {
+    const userId = req.user?.userId;
+    const userRole = req.user?.role;
     const orderId = req.params.id;
-    const { stage } = req.body || {};
 
     if (!isUuid(orderId)) {
       return res.status(400).json({
         success: false,
-        message: 'Invalid order id'
+        message: 'Invalid order ID'
       });
     }
 
-    if (!stage || !ALLOWED_STAGES.includes(stage)) {
+    // Fetch order with related data
+    const { data: order, error } = await supabase
+      .from('orders')
+      .select(`
+        *,
+        customer:customer_id(id, full_name, email, phone_number, profile_picture),
+        engineer:engineer_id(id, full_name, email, phone_number, profile_picture, rating, completed_jobs),
+        rider:rider_id(id, full_name, email, phone_number, profile_picture, rating),
+        bids(*, engineer:engineer_id(id, full_name, email, rating, completed_jobs))
+      `)
+      .eq('id', orderId)
+      .single();
+
+    if (error) {
+      if (error.code === 'PGRST116') {
+        return res.status(404).json({
+          success: false,
+          message: 'Order not found'
+        });
+      }
+      throw error;
+    }
+
+    // Authorization check: user must be related to the order
+    const isAuthorized = 
+      userRole === 'admin' ||
+      order.customer_id === userId ||
+      order.engineer_id === userId ||
+      order.rider_id === userId;
+
+    if (!isAuthorized) {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to view this order'
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: order
+    });
+  } catch (error) {
+    console.error('Get order by ID error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to fetch order details'
+    });
+  }
+};
+
+/**
+ * UPDATE ORDER STATUS
+ * PATCH /api/orders/:id/status
+ */
+const updateOrderStatus = async (req, res) => {
+  try {
+    const userId = req.user?.userId;
+    const userRole = req.user?.role;
+    const orderId = req.params.id;
+    const { status, notes } = req.body;
+
+    if (!isUuid(orderId)) {
       return res.status(400).json({
         success: false,
-        message: 'Invalid stage value'
+        message: 'Invalid order ID'
       });
     }
 
-    const { data: current, error: readError } = await supabase
+    // Validate status
+    const validStatuses = Object.values(ORDER_STATUSES);
+    if (!status || !validStatuses.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid status value',
+        validStatuses
+      });
+    }
+
+    // Fetch current order
+    const { data: order, error: fetchError } = await supabase
       .from('orders')
-      .select('id, stage, customer_id, rider_id, engineer_id')
+      .select('*')
       .eq('id', orderId)
-      .maybeSingle();
+      .single();
 
-    if (readError) throw readError;
+    if (fetchError) {
+      if (fetchError.code === 'PGRST116') {
+        return res.status(404).json({
+          success: false,
+          message: 'Order not found'
+        });
+      }
+      throw fetchError;
+    }
 
-    if (!current) {
+    // Authorization check
+    const isAuthorized = 
+      userRole === 'admin' ||
+      (userRole === 'customer' && order.customer_id === userId && status === ORDER_STATUSES.CANCELLED) ||
+      (userRole === 'engineer' && order.engineer_id === userId) ||
+      (userRole === 'rider' && order.rider_id === userId);
+
+    if (!isAuthorized) {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to update this order'
+      });
+    }
+
+    // Update order status
+    const { data: updatedOrder, error: updateError } = await supabase
+      .from('orders')
+      .update({
+        status,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', orderId)
+      .select()
+      .single();
+
+    if (updateError) throw updateError;
+
+    return res.status(200).json({
+      success: true,
+      message: 'Order status updated successfully',
+      data: updatedOrder
+    });
+  } catch (error) {
+    console.error('Update order status error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to update order status'
+    });
+  }
+};
+
+/**
+ * ASSIGN ENGINEER TO ORDER (After bid accepted)
+ * PATCH /api/orders/:id/assign-engineer
+ */
+const assignEngineer = async (req, res) => {
+  try {
+    const userId = req.user?.userId;
+    const userRole = req.user?.role;
+    const orderId = req.params.id;
+    const { engineerId, bidId } = req.body;
+
+    if (!isUuid(orderId) || !isUuid(engineerId) || !isUuid(bidId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid ID format'
+      });
+    }
+
+    // Fetch order
+    const { data: order, error: orderError } = await supabase
+      .from('orders')
+      .select('*')
+      .eq('id', orderId)
+      .single();
+
+    if (orderError || !order) {
       return res.status(404).json({
         success: false,
         message: 'Order not found'
       });
     }
 
-    const role = req.user?.role;
-    const userId = req.user?.userId;
-
-    if (!canMove(role, current.stage, stage)) {
+    // Only customer or admin can assign engineer
+    if (userRole !== 'admin' && order.customer_id !== userId) {
       return res.status(403).json({
         success: false,
-        message: `Role ${role} may not move order from ${current.stage} to ${stage}`
+        message: 'Only the customer can assign an engineer'
       });
     }
 
-    if (role === 'customer' && current.customer_id !== userId) {
-      return res.status(403).json({ success: false, message: 'Not your order' });
-    }
+    // Verify bid exists and belongs to this order
+    const { data: bid, error: bidError } = await supabase
+      .from('bids')
+      .select('*')
+      .eq('id', bidId)
+      .eq('order_id', orderId)
+      .eq('engineer_id', engineerId)
+      .single();
 
-    if (role === 'rider' && stage === 'on_the_way' && current.rider_id) {
-      return res.status(403).json({ success: false, message: 'Order already taken' });
-    }
-
-    if (role === 'rider' && stage !== 'on_the_way' && current.rider_id !== userId) {
-      return res.status(403).json({ success: false, message: 'Not your order' });
-    }
-
-    if (role === 'engineer' && current.engineer_id !== userId) {
-      return res.status(403).json({ success: false, message: 'Not your order' });
-    }
-
-    const patch = { stage, last_changed_by: userId };
-
-    if (role === 'rider' && stage === 'on_the_way') {
-      patch.rider_id = userId;
-    }
-
-    let query = supabase
-      .from('orders')
-      .update(patch)
-      .eq('id', orderId);
-
-    if (role === 'rider' && stage === 'on_the_way') {
-      query = query.is('rider_id', null);
-    }
-
-    const { data: order, error } = await query.select().single();
-
-    if (error) {
-      const status = error.code === '42501' || error.code === 'P0001' ? 403 : 400;
-      return res.status(status).json({
+    if (bidError || !bid) {
+      return res.status(400).json({
         success: false,
-        message: error.message
+        message: 'Invalid bid selection'
       });
     }
+
+    // Update order: assign engineer and change status
+    const { data: updatedOrder, error: updateError } = await supabase
+      .from('orders')
+      .update({
+        engineer_id: engineerId,
+        accepted_bid_id: bidId,
+        status: ORDER_STATUSES.BID_ACCEPTED,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', orderId)
+      .select()
+      .single();
+
+    if (updateError) throw updateError;
+
+    // Update bid status to accepted
+    await supabase
+      .from('bids')
+      .update({ status: 'accepted' })
+      .eq('id', bidId);
+
+    // Reject other bids
+    await supabase
+      .from('bids')
+      .update({ status: 'rejected' })
+      .eq('order_id', orderId)
+      .neq('id', bidId);
 
     return res.status(200).json({
       success: true,
-      message: 'Order stage updated successfully',
-      data: order
+      message: 'Engineer assigned successfully',
+      data: updatedOrder
     });
   } catch (error) {
-    console.error('Update order stage error:', error);
-
+    console.error('Assign engineer error:', error);
     return res.status(500).json({
       success: false,
-      message: 'Internal server error'
+      message: 'Failed to assign engineer'
+    });
+  }
+};
+
+/**
+ * ASSIGN RIDER TO ORDER
+ * PATCH /api/orders/:id/assign-rider
+ */
+const assignRider = async (req, res) => {
+  try {
+    const userId = req.user?.userId;
+    const userRole = req.user?.role;
+    const orderId = req.params.id;
+    const { riderId } = req.body;
+
+    if (!isUuid(orderId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid order ID'
+      });
+    }
+
+    // Fetch order
+    const { data: order, error: orderError } = await supabase
+      .from('orders')
+      .select('*')
+      .eq('id', orderId)
+      .single();
+
+    if (orderError || !order) {
+      return res.status(404).json({
+        success: false,
+        message: 'Order not found'
+      });
+    }
+
+    // Check if order needs a rider
+    if (!order.needs_rider) {
+      return res.status(400).json({
+        success: false,
+        message: 'This order does not require rider pickup'
+      });
+    }
+
+    // Rider can self-assign or admin can assign
+    const isRiderSelfAssign = userRole === 'rider' && userId === riderId;
+    const isAdminAssign = userRole === 'admin';
+
+    if (!isRiderSelfAssign && !isAdminAssign) {
+      return res.status(403).json({
+        success: false,
+        message: 'Unauthorized to assign rider'
+      });
+    }
+
+    // Update order with rider
+    const { data: updatedOrder, error: updateError } = await supabase
+      .from('orders')
+      .update({
+        rider_id: riderId || userId,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', orderId)
+      .select()
+      .single();
+
+    if (updateError) throw updateError;
+
+    return res.status(200).json({
+      success: true,
+      message: 'Rider assigned successfully',
+      data: updatedOrder
+    });
+  } catch (error) {
+    console.error('Assign rider error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to assign rider'
+    });
+  }
+};
+
+/**
+ * CANCEL ORDER
+ * DELETE /api/orders/:id
+ */
+const cancelOrder = async (req, res) => {
+  try {
+    const userId = req.user?.userId;
+    const userRole = req.user?.role;
+    const orderId = req.params.id;
+    const { cancellationReason } = req.body;
+
+    if (!isUuid(orderId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid order ID'
+      });
+    }
+
+    // Fetch order
+    const { data: order, error: orderError } = await supabase
+      .from('orders')
+      .select('*')
+      .eq('id', orderId)
+      .single();
+
+    if (orderError || !order) {
+      return res.status(404).json({
+        success: false,
+        message: 'Order not found'
+      });
+    }
+
+    // Only customer or admin can cancel
+    if (userRole !== 'admin' && order.customer_id !== userId) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only the customer can cancel this order'
+      });
+    }
+
+    // Can't cancel if already in certain statuses
+    const nonCancellableStatuses = [
+      ORDER_STATUSES.REPAIR_COMPLETED,
+      ORDER_STATUSES.DELIVERED,
+      ORDER_STATUSES.COMPLETED,
+      ORDER_STATUSES.CANCELLED
+    ];
+
+    if (nonCancellableStatuses.includes(order.status)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Order cannot be cancelled in its current status'
+      });
+    }
+
+    // Update order to cancelled
+    const { data: cancelledOrder, error: cancelError } = await supabase
+      .from('orders')
+      .update({
+        status: ORDER_STATUSES.CANCELLED,
+        cancellation_reason: cancellationReason || 'Cancelled by customer',
+        cancelled_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', orderId)
+      .select()
+      .single();
+
+    if (cancelError) throw cancelError;
+
+    return res.status(200).json({
+      success: true,
+      message: 'Order cancelled successfully',
+      data: cancelledOrder
+    });
+  } catch (error) {
+    console.error('Cancel order error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to cancel order'
     });
   }
 };
 
 module.exports = {
   createOrder,
-  listMyOrders,
-  trackOrder,
-  updateOrderStage
+  getOrders,
+  getOrderById,
+  updateOrderStatus,
+  assignEngineer,
+  assignRider,
+  cancelOrder
 };

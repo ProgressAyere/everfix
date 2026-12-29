@@ -45,6 +45,22 @@ app.get('/health', (req, res) => {
 app.use('/api/auth', authRoutes);
 const orderRoutes = require('./routes/order.routes');
 app.use('/api/orders', orderRoutes);
+const verificationRoutes = require('./routes/verification.routes');
+app.use('/api/verification', verificationRoutes);
+const bidRoutes = require('./routes/bid.routes');
+app.use('/api/bids', bidRoutes);
+const riderRoutes = require('./routes/rider.routes');
+app.use('/api/rider', riderRoutes);
+const searchRoutes = require('./routes/search.routes');
+app.use('/api/search', searchRoutes);
+const engineerRoutes = require('./routes/engineer.routes');
+app.use('/api/engineers', engineerRoutes);
+const ratingRoutes = require('./routes/rating.routes');
+app.use('/api/ratings', ratingRoutes);
+const adminRoutes = require('./routes/admin.routes');
+app.use('/api/admin', adminRoutes);
+const profileRoutes = require('./routes/profile.routes');
+app.use('/api/profile', profileRoutes);
 
 // 404 handler
 app.use((req, res) => {
